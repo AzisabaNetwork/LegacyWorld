@@ -1,0 +1,12 @@
+name: LegacyWorld
+description: $description
+version: '${version}'
+main: net.azisaba.legacyworld.LegacyWorld
+bootstrapper: net.azisaba.legacyworld.LegacyWorldBootstrap
+api-version: '1.21.11'
+load: STARTUP
+authors: [ AzisabaNetwork ]
+website: https://github.com/AzisabaNetwork/LegacyWorld
+permissions:
+  legacyworld.admin:
+    default: op

@@ -1,0 +1,40 @@
+# LegacyWorld 設定
+
+# ===== 洞窟除去ワールド (推奨) =====
+# バニラ 1.21 の地形から、1.18 以降のノイズ洞窟(チーズ/スパゲッティ/ヌードル洞窟と地表の大穴)だけを取り除いたワールドを作れるようにする。
+# 地形の形・海・バイオーム・装飾・構造物はバニラのまま。洞窟はカーバー洞窟と渓谷だけになる。
+#
+# 仕組み: 下の world-type のワールドタイプを洞窟除去ワールドに差し替える。
+#   そのタイプで「新しく作った」ワールドだけが洞窟除去ワールドになり、メインワールドなど既存ワールドには影響しない。
+#   (設定は各ワールドの level.dat に保存されるので、作成後にこの設定を変えても既存ワールドは変わらない)
+# 作り方:
+#   Multiverse: /mv create mining normal -t AMPLIFIED
+#   本プラグイン: /legacyworld create mining [シード]
+# 変更はサーバー再起動で反映。
+trim-caves:
+  enabled: true
+  # 差し替えるワールドタイプ: amplified または large_biomes
+  # (差し替えたタイプの本来のワールド(アンプリファイド等)は作れなくなる)
+  world-type: amplified
+  # 鉄/銅の巨大鉱脈(ノイズ生成)も止める
+  disable-ore-veins: false
+  # アメジストジオードを石に置き換える(殻の中の空洞も埋める)。洞窟除去ワールドだけに適用
+  remove-amethyst-geodes: true
+  # Y<0 (深層岩の層)を削り、世界の高さを Y=0..319 にする。岩盤は Y=0..4 になる。
+  # 洞窟・鉱石の高さは最下層からの相対指定なので自動で上に移る(ダイヤは Y=0 付近が最多)。
+  # 古代都市・トライアルチャンバーは Y<0 にしか置けないため生成されなくなる。
+  remove-below-zero: true
+
+# ===== 1.15.2 地形ジェネレーター (オプション) =====
+# bukkit.yml で generator: LegacyWorld を指定したワールド、または /mv create <名前> normal -g LegacyWorld で作ったワールドだけに使われる。
+# 1.15 のカーバーを有効にする
+carvers: true
+# 木・鉱石・草花などの装飾をバニラ 1.21 に任せる
+vanilla-decorations: true
+# 村などの構造物をバニラ 1.21 に任せる
+vanilla-structures: true
+# 生成させない構造物。1.15.2 ジェネレーターのワールドと、Y<0 を削った洞窟除去ワールドに適用。
+# (Y<0 に置かれる構造物は、地形が無いため浮くか生成できない)
+blocked-structures:
+  - trial_chambers
+  - ancient_city
