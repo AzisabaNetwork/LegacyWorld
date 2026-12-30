@@ -434,17 +434,19 @@ private fun canBeNeighbors(a: Int, b: Int): Boolean {
 }
 
 private fun edgeBiome(r: LayerRand, n: Int, e: Int, s: Int, w: Int, center: Int): Int {
-    // replaceBiomeEdge (MOUNTAINS -> MOUNTAIN_EDGE)
-    if (center == MOUNTAINS) {
-        return if (areSimilar(n, MOUNTAINS) && areSimilar(e, MOUNTAINS) && areSimilar(w, MOUNTAINS) && areSimilar(s, MOUNTAINS)) center else MOUNTAIN_EDGE
+    // checkEdge: 山は気候が隣り合えないバイオームに接するときだけ縁になる
+    if (areSimilar(center, MOUNTAINS)) {
+        val fits = canBeNeighbors(n, MOUNTAINS) && canBeNeighbors(e, MOUNTAINS) && canBeNeighbors(w, MOUNTAINS) && canBeNeighbors(s, MOUNTAINS)
+        return if (fits) center else MOUNTAIN_EDGE
     }
-    fun ifNecessary(replace: Int, with: Int): Int? {
-        if (!areSimilar(center, replace)) return null
-        return if (canBeNeighbors(n, replace) && canBeNeighbors(e, replace) && canBeNeighbors(w, replace) && canBeNeighbors(s, replace)) center else with
+    // checkEdgeStrict: 同種以外に接すれば縁になる
+    fun strict(replace: Int, with: Int): Int? {
+        if (center != replace) return null
+        return if (areSimilar(n, replace) && areSimilar(e, replace) && areSimilar(w, replace) && areSimilar(s, replace)) center else with
     }
-    ifNecessary(WOODED_BADLANDS_PLATEAU, BADLANDS)?.let { return it }
-    ifNecessary(BADLANDS_PLATEAU, BADLANDS)?.let { return it }
-    ifNecessary(GIANT_TREE_TAIGA, TAIGA)?.let { return it }
+    strict(WOODED_BADLANDS_PLATEAU, BADLANDS)?.let { return it }
+    strict(BADLANDS_PLATEAU, BADLANDS)?.let { return it }
+    strict(GIANT_TREE_TAIGA, TAIGA)?.let { return it }
     if (center == DESERT && (n == SNOWY_TUNDRA || e == SNOWY_TUNDRA || w == SNOWY_TUNDRA || s == SNOWY_TUNDRA)) return WOODED_MOUNTAINS
     if (center == SWAMP) {
         if (n == DESERT || e == DESERT || w == DESERT || s == DESERT || n == SNOWY_TAIGA || e == SNOWY_TAIGA || w == SNOWY_TAIGA || s == SNOWY_TAIGA ||

@@ -153,8 +153,8 @@ class ImprovedNoise(rand: Random) {
 class OctavesNoise(rand: Random, count: Int) {
     private val octaves = Array(count) { ImprovedNoise(rand) }
 
-    /** getOctave(i): 1.15 と同じく末尾から数える */
-    fun octave(i: Int): ImprovedNoise = octaves[octaves.size - 1 - i]
+    /** getOctaveNoise(i): 生成順の i 番目(周波数の高い順)。末尾から数えるのは 1.16 以降 */
+    fun octave(i: Int): ImprovedNoise = octaves[i]
 
     fun getValue(x: Double, y: Double, z: Double, yScale: Double, yBound: Double, useOrigin: Boolean): Double {
         var d0 = 0.0

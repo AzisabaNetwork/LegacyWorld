@@ -27,7 +27,7 @@ abstract class Carver(val probability: Float) {
 
     protected open fun isCarvable(b: Int): Boolean = when (b) {
         B.STONE, B.DIRT, B.COARSE_DIRT, B.PODZOL, B.GRASS_BLOCK, B.SANDSTONE, B.RED_SANDSTONE,
-        B.MYCELIUM, B.PACKED_ICE, B.SNOW_BLOCK -> true
+        B.MYCELIUM, B.PACKED_ICE -> true
         else -> b in B.TERRACOTTA..B.LIGHT_GRAY_TERRACOTTA
     }
 
@@ -240,13 +240,14 @@ open class CanyonCarver(probability: Float) : Carver(probability) {
 }
 
 /** UnderwaterCaveWorldCarver.func_222728_a の共通処理 */
-private fun carveUnderwater(ctx: CarveContext, rand: Random, posX: Int, posZ: Int, x: Int, y: Int, z: Int): Boolean {
+private fun carveUnderwater(ctx: CarveContext, rand: Random, posX: Int, posZ: Int, x: Int, y: Int, z: Int, packedIce: Boolean): Boolean {
     if (y >= ctx.sea) return false
     val i = x or (z shl 4) or (y shl 8)
     if (ctx.mask.get(i)) return false
     ctx.mask.set(i)
     val c = ctx.chunk
-    if (!underwaterCarvable(c[x, y, z])) return false
+    val state = c[x, y, z]
+    if (!underwaterCarvable(state) && !(packedIce && state == B.PACKED_ICE)) return false
     if (y == 10) {
         c[x, y, z] = if (rand.nextFloat().toDouble() < 0.25) B.MAGMA_BLOCK else B.OBSIDIAN
         return true
@@ -255,23 +256,24 @@ private fun carveUnderwater(ctx: CarveContext, rand: Random, posX: Int, posZ: In
         c[x, y, z] = B.LAVA
         return false
     }
-    var flag = false
+    // バニラは座標を使い回すため、水は「最後に調べたチャンク内の隣」に置かれる(1 つも調べていなければ自分)
+    var wx = x
+    var wz = z
     for ((dx, dz) in HORIZONTAL) {
         val j = posX + dx
         val k = posZ + dz
         if (j shr 4 != ctx.chunkX || k shr 4 != ctx.chunkZ) {
-            c[x, y, z] = B.WATER
-            flag = true
-            break
+            c[wx, y, wz] = B.WATER
+            return true
         }
-        if (B.isAir(c[j and 15, y, k and 15])) {
-            // バニラの挙動どおり、隣の空気ブロック側に水を置く
-            c[j and 15, y, k and 15] = B.WATER
-            flag = true
-            break
+        wx = j and 15
+        wz = k and 15
+        if (B.isAir(c[wx, y, wz])) {
+            c[wx, y, wz] = B.WATER
+            return true
         }
     }
-    if (!flag) c[x, y, z] = B.WATER
+    c[x, y, z] = B.WATER
     return true
 }
 
@@ -280,18 +282,18 @@ private val HORIZONTAL = arrayOf(0 to -1, 1 to 0, 0 to 1, -1 to 0)
 
 private fun underwaterCarvable(b: Int): Boolean = when (b) {
     B.STONE, B.DIRT, B.COARSE_DIRT, B.PODZOL, B.GRASS_BLOCK, B.SANDSTONE, B.RED_SANDSTONE, B.MYCELIUM,
-    B.SNOW_BLOCK, B.SAND, B.GRAVEL, B.WATER, B.LAVA, B.OBSIDIAN, B.AIR, B.CAVE_AIR, B.PACKED_ICE -> true
+    B.SAND, B.GRAVEL, B.WATER, B.LAVA, B.OBSIDIAN, B.AIR, B.CAVE_AIR -> true
     else -> b in B.TERRACOTTA..B.LIGHT_GRAY_TERRACOTTA
 }
 
 class UnderwaterCaveCarver(probability: Float) : CaveCarver(probability) {
     override fun hasWater(ctx: CarveContext, minX: Int, maxX: Int, minY: Int, maxY: Int, minZ: Int, maxZ: Int) = false
     override fun carveBlock(ctx: CarveContext, rand: Random, posX: Int, posZ: Int, x: Int, y: Int, z: Int, surface: BooleanArray) =
-        carveUnderwater(ctx, rand, posX, posZ, x, y, z)
+        carveUnderwater(ctx, rand, posX, posZ, x, y, z, packedIce = true)
 }
 
 class UnderwaterCanyonCarver(probability: Float) : CanyonCarver(probability) {
     override fun hasWater(ctx: CarveContext, minX: Int, maxX: Int, minY: Int, maxY: Int, minZ: Int, maxZ: Int) = false
     override fun carveBlock(ctx: CarveContext, rand: Random, posX: Int, posZ: Int, x: Int, y: Int, z: Int, surface: BooleanArray) =
-        carveUnderwater(ctx, rand, posX, posZ, x, y, z)
+        carveUnderwater(ctx, rand, posX, posZ, x, y, z, packedIce = false)
 }
