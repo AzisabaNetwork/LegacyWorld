@@ -4,6 +4,7 @@ import io.papermc.paper.plugin.bootstrap.BootstrapContext
 import io.papermc.paper.plugin.bootstrap.PluginBootstrap
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
 import net.azisaba.legacyworld.trim.CaveTrimPack
+import net.azisaba.legacyworld.trim.LegacyNetherPack
 import net.azisaba.legacyworld.trim.LevelDatCleanup
 import net.kyori.adventure.text.Component
 import org.bukkit.configuration.file.YamlConfiguration
@@ -27,12 +28,19 @@ class LegacyWorldBootstrap : PluginBootstrap {
         }
         val configFile = context.dataDirectory.resolve("config.yml")
         val config = if (Files.exists(configFile)) YamlConfiguration.loadConfiguration(configFile.toFile()) else YamlConfiguration()
-        if (!config.getBoolean("trim-caves.enabled", true)) {
-            logger.info("trim-caves.enabled: false のため、洞窟除去データパックは登録しません")
+        val trimOverworld = config.getBoolean("trim-caves.enabled", true)
+        val legacyNether = config.getBoolean("legacy-nether.enabled", true)
+        if (!trimOverworld && !legacyNether) {
+            logger.info("trim-caves と legacy-nether が両方無効のため、データパックは登録しません")
             return
         }
         val options = CaveTrimPack.Options(
             presetSlot = trimWorldType(config),
+            trimOverworld = trimOverworld,
+            nether = if (!legacyNether) null else LegacyNetherPack.Options(
+                modernOres = config.getBoolean("legacy-nether.modern-ores", false),
+                modernMobs = config.getBoolean("legacy-nether.modern-mobs", false),
+            ),
             disableOreVeins = config.getBoolean("trim-caves.disable-ore-veins", false),
             removeBelowZero = config.getBoolean("trim-caves.remove-below-zero", true),
         )
@@ -42,7 +50,8 @@ class LegacyWorldBootstrap : PluginBootstrap {
             event.registrar().discoverPack(pack, "cave_trim") {
                 it.title(Component.text("LegacyWorld 洞窟除去")).autoEnableOnServerStart(true)
             }
-            logger.info("ワールドタイプ ${options.presetSlot.uppercase()} を洞窟除去ワールドに差し替えました")
+            val replaced = listOfNotNull("洞窟除去ワールド".takeIf { trimOverworld }, "1.15 ネザー".takeIf { legacyNether })
+            logger.info("ワールドタイプ ${options.presetSlot.uppercase()} を${replaced.joinToString("・")}に差し替えました")
         }
     }
 

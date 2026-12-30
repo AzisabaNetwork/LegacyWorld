@@ -18,8 +18,7 @@ class CarveContext(
     val biomeAt: (Int, Int) -> LegacyBiome,
 )
 
-abstract class Carver(val probability: Float) {
-    protected val maxHeight = 256
+abstract class Carver(val probability: Float, protected val maxHeight: Int = 256) {
 
     fun shouldCarve(rand: Random): Boolean = rand.nextFloat() <= probability
 
@@ -31,12 +30,14 @@ abstract class Carver(val probability: Float) {
         else -> b in B.TERRACOTTA..B.LIGHT_GRAY_TERRACOTTA
     }
 
-    /** func_222700_a: 範囲内に水があれば掘らない */
+    protected open fun isBlockingLiquid(b: Int): Boolean = b == B.WATER
+
+    /** func_222700_a: 範囲内に水(ネザーでは溶岩)があれば掘らない */
     protected open fun hasWater(ctx: CarveContext, minX: Int, maxX: Int, minY: Int, maxY: Int, minZ: Int, maxZ: Int): Boolean {
         for (i in minX until maxX) for (j in minZ until maxZ) {
             var k = minY - 1
             while (k <= maxY + 1) {
-                if (k in 0..255 && ctx.chunk[i, k, j] == B.WATER) return true
+                if (k in 0..255 && isBlockingLiquid(ctx.chunk[i, k, j])) return true
                 if (k != maxY + 1 && !(i == minX || i == maxX - 1 || j == minZ || j == maxZ - 1)) k = maxY
                 k++
             }
@@ -110,13 +111,24 @@ abstract class Carver(val probability: Float) {
     }
 }
 
-open class CaveCarver(probability: Float) : Carver(probability) {
+open class CaveCarver(probability: Float, maxHeight: Int = 256) : Carver(probability, maxHeight) {
+    protected open val caveBound = 15
+    protected open val tunnelHeightMul = 1.0
+
+    protected open fun caveY(rand: Random): Int = rand.nextInt(rand.nextInt(120) + 8)
+
+    protected open fun thickness(rand: Random): Float {
+        var f = rand.nextFloat() * 2.0f + rand.nextFloat()
+        if (rand.nextInt(10) == 0) f *= rand.nextFloat() * rand.nextFloat() * 3.0f + 1.0f
+        return f
+    }
+
     override fun carve(ctx: CarveContext, rand: Random, originX: Int, originZ: Int) {
         val i = (4 * 2 - 1) * 16
-        val j = rand.nextInt(rand.nextInt(rand.nextInt(15) + 1) + 1)
+        val j = rand.nextInt(rand.nextInt(rand.nextInt(caveBound) + 1) + 1)
         for (k in 0 until j) {
             val d0 = (originX * 16 + rand.nextInt(16)).toDouble()
-            val d1 = rand.nextInt(rand.nextInt(120) + 8).toDouble()
+            val d1 = caveY(rand).toDouble()
             val d2 = (originZ * 16 + rand.nextInt(16)).toDouble()
             var l = 1
             if (rand.nextInt(4) == 0) {
@@ -128,10 +140,9 @@ open class CaveCarver(probability: Float) : Carver(probability) {
             for (k1 in 0 until l) {
                 val f = rand.nextFloat() * (Math.PI.toFloat() * 2f)
                 val f3 = (rand.nextFloat() - 0.5f) / 4.0f
-                var f2 = rand.nextFloat() * 2.0f + rand.nextFloat()
-                if (rand.nextInt(10) == 0) f2 *= rand.nextFloat() * rand.nextFloat() * 3.0f + 1.0f
+                val f2 = thickness(rand)
                 val i1 = i - rand.nextInt(i / 4)
-                tunnel(ctx, rand.nextLong(), d0, d1, d2, f2, f, f3, 0, i1, 1.0)
+                tunnel(ctx, rand.nextLong(), d0, d1, d2, f2, f, f3, 0, i1, tunnelHeightMul)
             }
         }
     }
@@ -174,6 +185,26 @@ open class CaveCarver(probability: Float) : Carver(probability) {
                 carveBlob(ctx, seed, x, y, z, d0, d1)
             }
         }
+    }
+}
+
+/** HellCaveWorldCarver: ネザーの洞窟。溶岩に触れる範囲は掘らず、海面より下は溶岩で埋める */
+class NetherCaveCarver(probability: Float) : CaveCarver(probability, 128) {
+    override val caveBound = 10
+    override val tunnelHeightMul = 5.0
+
+    override fun caveY(rand: Random): Int = rand.nextInt(maxHeight)
+    override fun thickness(rand: Random): Float = (rand.nextFloat() * 2.0f + rand.nextFloat()) * 2.0f
+    override fun isCarvable(b: Int): Boolean = b == B.NETHERRACK
+    override fun isBlockingLiquid(b: Int): Boolean = b == B.LAVA
+
+    override fun carveBlock(ctx: CarveContext, rand: Random, posX: Int, posZ: Int, x: Int, y: Int, z: Int, surface: BooleanArray): Boolean {
+        val i = x or (z shl 4) or (y shl 8)
+        if (ctx.mask.get(i)) return false
+        ctx.mask.set(i)
+        if (!isCarvable(ctx.chunk[x, y, z])) return false
+        ctx.chunk[x, y, z] = if (y < ctx.sea) B.LAVA else B.CAVE_AIR
+        return true
     }
 }
 

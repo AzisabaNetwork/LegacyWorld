@@ -6,6 +6,8 @@ import net.azisaba.legacyworld.biome.LegacyBiome
 import net.azisaba.legacyworld.gen.B
 import net.azisaba.legacyworld.gen.ChunkBuffer
 import net.azisaba.legacyworld.gen.LegacyTerrain
+import net.azisaba.legacyworld.gen.NetherTerrain
+import net.azisaba.legacyworld.trim.LegacyNetherPack
 import org.bukkit.HeightMap
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -20,17 +22,25 @@ import java.util.Random
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 1.15.2 の地形を Y=0..255 に生成するジェネレーター。
+ * 1.15.2 の地形を Y=0..255 (ネザーは Y=0..127) に生成するジェネレーター。エンドはバニラのまま。
  * Y<0 は空気のまま(岩盤の下は奈落)。ノイズ洞窟・帯水層・鉱脈は存在しない。
  * 装飾(木・鉱石・草花)・構造物・モブはバニラ 1.21 に任せる。
  */
 class LegacyChunkGenerator(private val settings: LegacySettings) : ChunkGenerator() {
     private val terrains = ConcurrentHashMap<Long, LegacyTerrain>()
+    private val netherTerrains = ConcurrentHashMap<Long, NetherTerrain>()
 
     fun terrain(info: WorldInfo): LegacyTerrain = terrains.computeIfAbsent(info.seed) { LegacyTerrain(it, settings.carvers) }
 
+    private fun netherTerrain(info: WorldInfo): NetherTerrain =
+        netherTerrains.computeIfAbsent(info.seed) { NetherTerrain(it, settings.carvers) }
+
     override fun generateNoise(worldInfo: WorldInfo, random: Random, chunkX: Int, chunkZ: Int, chunkData: ChunkData) {
-        val buf = terrain(worldInfo).generate(chunkX, chunkZ)
+        val buf = when (worldInfo.environment) {
+            World.Environment.THE_END -> return
+            World.Environment.NETHER -> netherTerrain(worldInfo).generate(chunkX, chunkZ)
+            else -> terrain(worldInfo).generate(chunkX, chunkZ)
+        }
         val mats = B.MATERIALS
         val minY = maxOf(0, chunkData.minHeight)
         val maxY = minOf(ChunkBuffer.HEIGHT, chunkData.maxHeight)
@@ -48,6 +58,11 @@ class LegacyChunkGenerator(private val settings: LegacySettings) : ChunkGenerato
     }
 
     override fun getBaseHeight(worldInfo: WorldInfo, random: Random, x: Int, z: Int, heightMap: HeightMap): Int {
+        when (worldInfo.environment) {
+            World.Environment.THE_END -> throw UnsupportedOperationException() // サーバーがバニラの値を使う
+            World.Environment.NETHER -> return NetherTerrain.HEIGHT // 岩盤の天井
+            else -> {}
+        }
         val includeWater = when (heightMap) {
             HeightMap.OCEAN_FLOOR, HeightMap.OCEAN_FLOOR_WG -> false
             else -> true
@@ -55,17 +70,35 @@ class LegacyChunkGenerator(private val settings: LegacySettings) : ChunkGenerato
         return terrain(worldInfo).baseHeight(x, z, includeWater)
     }
 
-    override fun getDefaultPopulators(world: World): List<BlockPopulator> = listOf(FluidSettler)
+    override fun getDefaultPopulators(world: World): List<BlockPopulator> =
+        if (world.environment == World.Environment.NORMAL) listOf(FluidSettler) else emptyList()
 
-    override fun getDefaultBiomeProvider(worldInfo: WorldInfo): BiomeProvider = LegacyBiomeProvider(this)
+    override fun getDefaultBiomeProvider(worldInfo: WorldInfo): BiomeProvider? = when (worldInfo.environment) {
+        World.Environment.THE_END -> null
+        World.Environment.NETHER -> LegacyNetherBiomeProvider
+        else -> LegacyBiomeProvider(this)
+    }
 
     override fun isParallelCapable() = true
-    override fun shouldGenerateNoise() = false
-    override fun shouldGenerateSurface() = false
-    override fun shouldGenerateCaves() = false
+    override fun shouldGenerateNoise(worldInfo: WorldInfo, random: Random, chunkX: Int, chunkZ: Int) = isEnd(worldInfo)
+    override fun shouldGenerateSurface(worldInfo: WorldInfo, random: Random, chunkX: Int, chunkZ: Int) = isEnd(worldInfo)
+    override fun shouldGenerateCaves(worldInfo: WorldInfo, random: Random, chunkX: Int, chunkZ: Int) = isEnd(worldInfo)
     override fun shouldGenerateDecorations() = settings.decorations
     override fun shouldGenerateMobs() = true
     override fun shouldGenerateStructures() = settings.structures
+
+    private fun isEnd(info: WorldInfo) = info.environment == World.Environment.THE_END
+}
+
+/** ネザー全体を 1 バイオームにする。データパックがあれば 1.15 相当の装飾を持つ独自バイオームを使う */
+object LegacyNetherBiomeProvider : BiomeProvider() {
+    private val biome: Biome by lazy {
+        val registry = RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME)
+        registry.get(NamespacedKey.fromString(LegacyNetherPack.BIOME_ID)!!) ?: Biome.NETHER_WASTES
+    }
+
+    override fun getBiome(worldInfo: WorldInfo, x: Int, y: Int, z: Int): Biome = biome
+    override fun getBiomes(worldInfo: WorldInfo): List<Biome> = listOf(biome)
 }
 
 class LegacyBiomeProvider(private val generator: LegacyChunkGenerator) : BiomeProvider() {

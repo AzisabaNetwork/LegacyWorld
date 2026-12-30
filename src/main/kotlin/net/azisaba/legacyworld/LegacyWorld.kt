@@ -31,7 +31,7 @@ class LegacyWorld : JavaPlugin(), Listener {
         server.pluginManager.registerEvents(this, this)
         server.worlds.forEach(::setupWorld)
         lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
-            event.registrar().register("legacyworld", "洞窟除去ワールドを作成", CreateCommand())
+            event.registrar().register("legacyworld", "洞窟除去ワールド・1.15 ネザーを作成", CreateCommand())
         }
     }
 
@@ -55,18 +55,30 @@ class LegacyWorld : JavaPlugin(), Listener {
         val noNegativeY = world.environment == World.Environment.NORMAL && world.minHeight >= 0
         if (world.generator !is LegacyChunkGenerator && !noNegativeY) return
         val key = RegistryAccess.registryAccess().getRegistry(RegistryKey.STRUCTURE).getKey(event.structure) ?: return
-        if (key.toString() in settings.blockedStructures) event.isCancelled = true
+        val id = key.toString()
+        if (id in settings.blockedStructures || world.environment == World.Environment.NETHER && id in MODERN_NETHER_STRUCTURES) {
+            event.isCancelled = true
+        }
+    }
+
+    private companion object {
+        /** 1.16 で追加された構造物。バニラの nether_wastes を使う場合(データパック無効時)だけ生成されようとする */
+        val MODERN_NETHER_STRUCTURES = setOf("minecraft:bastion_remnant", "minecraft:ruined_portal_nether")
     }
 
     private inner class CreateCommand : BasicCommand {
         override fun execute(source: CommandSourceStack, args: Array<out String>) {
             val sender = source.sender
-            if (args.size !in 2..3 || args[0] != "create") {
+            val nether = args.getOrNull(0) == "create-nether"
+            if (args.size !in 2..3 || !nether && args[0] != "create") {
                 sender.sendRichMessage("<red>/legacyworld create <ワールド名> [シード]")
+                sender.sendRichMessage("<red>/legacyworld create-nether <ワールド名> [シード]")
                 return
             }
-            if (!config.getBoolean("trim-caves.enabled", true)) {
-                sender.sendRichMessage("<red>trim-caves.enabled が false のため作成できません。")
+            val section = if (nether) "legacy-nether" else "trim-caves"
+            val label = if (nether) "1.15 ネザー" else "洞窟除去ワールド"
+            if (!config.getBoolean("$section.enabled", true)) {
+                sender.sendRichMessage("<red>$section.enabled が false のため作成できません。")
                 return
             }
             val name = args[1]
@@ -75,15 +87,18 @@ class LegacyWorld : JavaPlugin(), Listener {
                 return
             }
             val type = WorldType.valueOf(LegacyWorldBootstrap.trimWorldType(config).uppercase())
-            val creator = WorldCreator(name).environment(World.Environment.NORMAL).type(type)
+            val creator = WorldCreator(name).environment(if (nether) World.Environment.NETHER else World.Environment.NORMAL).type(type)
             args.getOrNull(2)?.let { s -> creator.seed(s.toLongOrNull() ?: s.hashCode().toLong()) }
-            sender.sendRichMessage("<gray>洞窟除去ワールド $name を生成中...")
+            sender.sendRichMessage("<gray>$label $name を生成中...")
             val world = creator.createWorld()
             sender.sendRichMessage(
                 if (world != null) "<green>ワールド $name を作成しました (seed: ${world.seed}, Y=${world.minHeight}..${world.maxHeight - 1})"
                 else "<red>作成に失敗しました",
             )
         }
+
+        override fun suggest(source: CommandSourceStack, args: Array<out String>): Collection<String> =
+            if (args.size <= 1) listOf("create", "create-nether").filter { it.startsWith(args.getOrElse(0) { "" }) } else emptyList()
 
         override fun permission() = "legacyworld.admin"
     }

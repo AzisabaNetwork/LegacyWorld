@@ -39,7 +39,14 @@ object CaveTrimPack {
     /** Y<0 を削ったときの高さ (Y=0..319) */
     const val TRIMMED_HEIGHT = 320
 
-    data class Options(val presetSlot: String, val disableOreVeins: Boolean, val removeBelowZero: Boolean)
+    /** [trimOverworld] が false ならオーバーワールド、[nether] が null ならネザーはバニラのまま */
+    data class Options(
+        val presetSlot: String,
+        val trimOverworld: Boolean,
+        val nether: LegacyNetherPack.Options?,
+        val disableOreVeins: Boolean,
+        val removeBelowZero: Boolean,
+    )
 
     /** サーバー内蔵のバニラ定義を読んでパックを書き出す。失敗時は null */
     fun write(dir: Path, options: Options, logger: Logger): Path? {
@@ -48,21 +55,59 @@ object CaveTrimPack {
             return null
         }
         val presetPath = "data/minecraft/worldgen/world_preset/${options.presetSlot}.json"
-        val vanillaPreset = readResource(presetPath)?.let { JsonParser.parseString(it).asJsonObject }
-        val vanilla = readResource(VANILLA_SETTINGS)
-        if (vanilla == null || vanillaPreset == null) {
+        val preset = readResource(presetPath)?.let { JsonParser.parseString(it).asJsonObject }
+        if (preset == null) {
+            logger.severe("バニラの $presetPath が見つからないため、データパックを作れませんでした")
+            return null
+        }
+        // プリセットのうち有効なディメンションだけを差し替える(エンドは 1.15 から変わっていないのでバニラのまま)
+        val dimensions = preset.getAsJsonObject("dimensions")
+        val files = LinkedHashMap<String, JsonElement>()
+        if (options.trimOverworld) {
+            files += overworldFiles(options, logger) ?: return null
+            dimensions.add("minecraft:overworld", overworldDimension(options))
+        }
+        if (options.nether != null) {
+            files += LegacyNetherPack.files(options.nether, logger, ::readResource) ?: return null
+            dimensions.add("minecraft:the_nether", LegacyNetherPack.dimension())
+        }
+        files[presetPath] = preset
+
+        val (major, minor) = dataPackFormat()
+        files["pack.mcmeta"] = JsonObject().apply {
+            add("pack", JsonObject().apply {
+                addProperty("description", "LegacyWorld: ノイズ洞窟の無いワールドタイプ・1.15 ネザー")
+                addProperty("pack_format", major)
+                add("min_format", JsonArray().apply { add(major); add(minor) })
+                add("max_format", JsonArray().apply { add(major); add(minor) })
+            })
+        }
+        val gson = GsonBuilder().setPrettyPrinting().create()
+
+        // 前回の生成物が残らないよう作り直す
+        if (Files.exists(dir)) Files.walk(dir).use { s -> s.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        for ((path, json) in files) {
+            val file = dir.resolve(path)
+            Files.createDirectories(file.parent)
+            Files.writeString(file, gson.toJson(json))
+        }
+        return dir
+    }
+
+    private fun overworldFiles(options: Options, logger: Logger): Map<String, JsonElement>? {
+        val settings = readResource(VANILLA_SETTINGS)?.let { JsonParser.parseString(it).asJsonObject } ?: run {
             logger.severe("バニラの地形定義が見つからないため、洞窟除去データパックを作れませんでした")
             return null
         }
-        val settings = JsonParser.parseString(vanilla).asJsonObject
         if (!trim(settings, logger)) return null
         if (options.disableOreVeins) settings.addProperty("ore_veins_enabled", false)
+        val files = LinkedHashMap<String, JsonElement>()
+        files["data/$NAMESPACE/worldgen/noise_settings/$PRESET_NAME.json"] = settings
 
         // Y<0 を削る: ディメンションと地形の範囲を Y=0..319 にする。
         // カーバー・鉱石・岩盤の高さは「最下層からの相対」指定なので自動で追従する。
-        var dimensionType: JsonObject? = null
         if (options.removeBelowZero) {
-            dimensionType = readResource(VANILLA_DIMENSION_TYPE)?.let { JsonParser.parseString(it).asJsonObject } ?: run {
+            val dimensionType = readResource(VANILLA_DIMENSION_TYPE)?.let { JsonParser.parseString(it).asJsonObject } ?: run {
                 logger.severe("バニラの $VANILLA_DIMENSION_TYPE が見つからないため、Y<0 の削除はできませんでした")
                 return null
             }
@@ -73,45 +118,22 @@ object CaveTrimPack {
                 addProperty("min_y", 0)
                 addProperty("height", TRIMMED_HEIGHT)
             }
+            files["data/$NAMESPACE/dimension_type/$PRESET_NAME.json"] = dimensionType
         }
+        return files
+    }
 
+    private fun overworldDimension(options: Options) = JsonObject().apply {
         val trimmedId = "$NAMESPACE:$PRESET_NAME"
-        // プリセットのオーバーワールドだけを差し替える(ネザー/エンドはバニラのまま)
-        vanillaPreset.getAsJsonObject("dimensions").add("minecraft:overworld", JsonObject().apply {
-            addProperty("type", if (dimensionType != null) trimmedId else "minecraft:overworld")
-            add("generator", JsonObject().apply {
-                addProperty("type", "minecraft:noise")
-                addProperty("settings", trimmedId)
-                add("biome_source", JsonObject().apply {
-                    addProperty("type", "minecraft:multi_noise")
-                    addProperty("preset", "minecraft:overworld")
-                })
+        addProperty("type", if (options.removeBelowZero) trimmedId else "minecraft:overworld")
+        add("generator", JsonObject().apply {
+            addProperty("type", "minecraft:noise")
+            addProperty("settings", trimmedId)
+            add("biome_source", JsonObject().apply {
+                addProperty("type", "minecraft:multi_noise")
+                addProperty("preset", "minecraft:overworld")
             })
         })
-
-        val (major, minor) = dataPackFormat()
-        val meta = JsonObject().apply {
-            add("pack", JsonObject().apply {
-                addProperty("description", "LegacyWorld: ノイズ洞窟の無いワールドタイプ")
-                addProperty("pack_format", major)
-                add("min_format", JsonArray().apply { add(major); add(minor) })
-                add("max_format", JsonArray().apply { add(major); add(minor) })
-            })
-        }
-        val gson = GsonBuilder().setPrettyPrinting().create()
-
-        // 前回の生成物が残らないよう作り直す
-        if (Files.exists(dir)) Files.walk(dir).use { s -> s.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
-        fun put(path: String, json: JsonElement) {
-            val file = dir.resolve(path)
-            Files.createDirectories(file.parent)
-            Files.writeString(file, gson.toJson(json))
-        }
-        put("pack.mcmeta", meta)
-        put("data/$NAMESPACE/worldgen/noise_settings/$PRESET_NAME.json", settings)
-        if (dimensionType != null) put("data/$NAMESPACE/dimension_type/$PRESET_NAME.json", dimensionType)
-        put(presetPath, vanillaPreset)
-        return dir
     }
 
     /** settings の noise_router.final_density を書き換える。構造が想定と違えば false */

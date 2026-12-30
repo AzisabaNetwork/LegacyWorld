@@ -32,6 +32,8 @@ object B {
     const val BROWN_TERRACOTTA = 25
     const val RED_TERRACOTTA = 26
     const val LIGHT_GRAY_TERRACOTTA = 27
+    const val NETHERRACK = 28
+    const val SOUL_SAND = 29
 
     val MATERIALS: Array<Material> = arrayOf(
         Material.AIR, Material.STONE, Material.WATER, Material.LAVA, Material.BEDROCK,
@@ -40,6 +42,7 @@ object B {
         Material.SNOW_BLOCK, Material.ICE, Material.PACKED_ICE, Material.CAVE_AIR, Material.MAGMA_BLOCK,
         Material.OBSIDIAN, Material.TERRACOTTA, Material.WHITE_TERRACOTTA, Material.ORANGE_TERRACOTTA,
         Material.YELLOW_TERRACOTTA, Material.BROWN_TERRACOTTA, Material.RED_TERRACOTTA, Material.LIGHT_GRAY_TERRACOTTA,
+        Material.NETHERRACK, Material.SOUL_SAND,
     )
 
     fun isAir(b: Int) = b == AIR || b == CAVE_AIR
